@@ -1,0 +1,13 @@
+llama-index
+llama-index-readers-file
+llama-index-embeddings-openai
+pymupdf4llm
+tiktoken
+openai
+python-dotenv
+langchain-openai
+sentence-transformers
+faiss-cpu
+chromadb
+pinecone
+streamlit
