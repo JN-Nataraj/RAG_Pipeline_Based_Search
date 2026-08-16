@@ -18,7 +18,7 @@ def _api_url() -> str:
             return st.secrets["API_URL"]
     except Exception:
         pass
-    return os.environ.get("API_URL", "http://localhost:8000")
+    return os.environ.get("API_URL", "https://rag-pipeline-based-search.onrender.com")
 
 
 API_URL = _api_url()
@@ -32,13 +32,14 @@ INGESTION_OPTIONS = {
     "Naive (plain text per page)": "naive",
 }
 CHUNKING_OPTIONS = {
-    "Semantic (splits at topic boundaries)": "semantic",
     "Sentence (fixed token budget, sentence-safe)": "sentence",
     "Token (fixed token windows)": "token",
     "Sentence window (1 sentence/node + neighbor context)": "sentence_window",
     "Hierarchical (parent/child, small-to-big)": "hierarchical",
     "Markdown (splits at # headers)": "markdown",
+    "Semantic (splits at topic boundaries — needs your OpenAI key)": "semantic",
 }
+CHUNKING_STRATEGIES_NEEDING_KEY = {"semantic"}
 
 with st.sidebar:
     st.subheader("Pipeline strategy")
@@ -51,6 +52,19 @@ with st.sidebar:
     chunking_label = st.selectbox("Chunking", list(CHUNKING_OPTIONS))
     ingestion = INGESTION_OPTIONS[ingestion_label]
     chunking = CHUNKING_OPTIONS[chunking_label]
+
+    openai_api_key = None
+    if chunking in CHUNKING_STRATEGIES_NEEDING_KEY:
+        st.caption(
+            "Semantic chunking embeds every sentence in the corpus to find "
+            "topic boundaries — far more OpenAI calls than the other "
+            "strategies. Bring your own key so this cost doesn't land on "
+            "the hosted service's key. It's sent with the request only, "
+            "never stored."
+        )
+        openai_api_key = st.text_input(
+            "Your OpenAI API key", type="password", key="openai_api_key"
+        )
 
 TOP_K = 1
 
@@ -67,27 +81,44 @@ if question := st.chat_input("Ask a question about the indexed papers"):
         st.write(question)
 
     with st.chat_message("assistant"):
-        with st.spinner("Querying the pipeline (first use of a strategy combo is slower)..."):
-            try:
-                resp = requests.post(
-                    f"{API_URL}/query",
-                    json={
-                        "question": question,
-                        "ingestion": ingestion,
-                        "chunking": chunking,
-                        "top_k": TOP_K,
-                    },
-                    timeout=120,
-                )
-                resp.raise_for_status()
-                chunks = resp.json()["chunks"]
-            except requests.exceptions.RequestException as e:
-                response = f"Couldn't reach the API at `{API_URL}`: {e}"
-                st.error(response)
-            else:
-                # Notebook-faithful: no LLM synthesis, just the single best raw match.
-                best = chunks[0]
-                response = f"**dist={best['score']:.3f}**  {best['text'][:400]}"
-                st.write(response)
+        if chunking in CHUNKING_STRATEGIES_NEEDING_KEY and not openai_api_key:
+            response = (
+                f"'{chunking_label}' needs your own OpenAI API key — enter it "
+                "in the sidebar first."
+            )
+            st.warning(response)
+        else:
+            with st.spinner(
+                "Querying the pipeline (first use of a strategy combo is slower)..."
+            ):
+                try:
+                    resp = requests.post(
+                        f"{API_URL}/query",
+                        json={
+                            "question": question,
+                            "ingestion": ingestion,
+                            "chunking": chunking,
+                            "top_k": TOP_K,
+                            "openai_api_key": openai_api_key,
+                        },
+                        timeout=120,
+                    )
+                    resp.raise_for_status()
+                    chunks = resp.json()["chunks"]
+                except requests.exceptions.HTTPError as e:
+                    try:
+                        detail = e.response.json().get("detail", e.response.text)
+                    except ValueError:
+                        detail = e.response.text
+                    response = f"API rejected the request ({e.response.status_code}): {detail}"
+                    st.error(response)
+                except requests.exceptions.RequestException as e:
+                    response = f"Couldn't reach the API at `{API_URL}`: {e}"
+                    st.error(response)
+                else:
+                    # Notebook-faithful: no LLM synthesis, just the single best raw match.
+                    best = chunks[0]
+                    response = f"**dist={best['score']:.3f}**  {best['text'][:400]}"
+                    st.write(response)
 
     st.session_state.messages.append({"role": "assistant", "content": response})

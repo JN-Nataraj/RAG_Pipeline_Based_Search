@@ -23,6 +23,15 @@ Two separately deployable pieces:
 The split exists so the two can be deployed and scaled independently: API on
 Render (Docker), UI on Streamlit Community Cloud.
 
+**Semantic chunking requires the caller's own OpenAI key.** Unlike the other
+five strategies, semantic chunking embeds every sentence in the corpus to
+find topic boundaries — far more OpenAI calls than any other strategy's
+per-chunk embedding. The API rejects `chunking: "semantic"` requests with a
+400 unless `openai_api_key` is included in the body; the Streamlit UI prompts
+for it in the sidebar when that strategy is selected, and sends it only with
+that request (never stored). Every other strategy still runs on the hosted
+service's own key.
+
 ## Local development
 
 ```bash
