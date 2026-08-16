@@ -15,21 +15,24 @@ def build_or_load_knowledge_base(
     persist_dir: Path,
     collection_name: str = "knowledge_base",
     chunk_fn: Callable[[list[Document]], list[BaseNode]] = chunk_by_sentence,
+    ingest_fn: Callable[[list[Path]], list[Document]] = load_pdfs_layout_aware,
 ) -> Collection:
     """
     Get a queryable Chroma collection for `pdf_dir`, building it once and
     reusing it on every later call.
 
     What it does: composes blocks 1-4 exactly as already built and verified —
-    layout-aware PDF loading, chunking, OpenAI embedding, Chroma storage —
-    with no new pipeline logic of its own. If `persist_dir` already has this
-    collection (from a previous run), it just reopens it; otherwise it
-    ingests every PDF in `pdf_dir` from scratch.
+    PDF loading, chunking, OpenAI embedding, Chroma storage — with no new
+    pipeline logic of its own. If `persist_dir` already has this collection
+    (from a previous run), it just reopens it; otherwise it ingests every PDF
+    in `pdf_dir` from scratch.
 
     `chunk_fn` defaults to `chunk_by_sentence` but accepts any of the six
     strategies from src.chunking, since they all share the same
     `chunk(docs) -> list[BaseNode]` signature — swap it at the call site
-    without touching this function.
+    without touching this function. `ingest_fn` likewise defaults to
+    `load_pdfs_layout_aware` but accepts `load_pdfs_naive`, since both share
+    `load_pdfs(paths) -> list[Document]`.
 
     This function has no Streamlit import and returns a plain Chroma
     Collection, so it's reusable by anything else built on this pipeline
@@ -41,7 +44,7 @@ def build_or_load_knowledge_base(
         pass
 
     pdf_paths = sorted(Path(pdf_dir).glob("*.pdf"))
-    docs = load_pdfs_layout_aware(pdf_paths)
+    docs = ingest_fn(pdf_paths)
     nodes = chunk_fn(docs)
     texts = [n.get_content() for n in nodes]
     metadatas = [dict(n.metadata) for n in nodes]

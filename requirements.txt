@@ -11,3 +11,6 @@ faiss-cpu
 chromadb
 pinecone
 streamlit
+fastapi
+uvicorn[standard]
+requests
